@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Annuités et emprunts obligataires</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Source+Serif+4:wght@600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+:root{--bg:#f2f4f5;--card:#fff;--ink:#12252c;--mute:#5b6b72;--line:#d5dde0;--pri:#0f4c5c;--on:#fff;--acc:#b07d12;--soft:#e4eef0;--err:#a32020;
+box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0e1a1f;--card:#16262d;--ink:#e8eff1;--mute:#9db0b7;--line:#2a3f47;--pri:#5fb3c6;--on:#08181d;--acc:#e0b550;--soft:#1d343c;--err:#ff8c8c}}
+:root[data-theme="dark"]{--bg:#0e1a1f;--card:#16262d;--ink:#e8eff1;--mute:#9db0b7;--line:#2a3f47;--pri:#5fb3c6;--on:#08181d;--acc:#e0b550;--soft:#1d343c;--err:#ff8c8c}
+*{box-sizing:border-box}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "IBM Plex Sans",system-ui,sans-serif}
+header{padding:20px 16px 8px;max-width:760px;margin:0 auto}
+h1{font:700 26px/1.15 "Source Serif 4",Georgia,serif;margin:0 0 4px}
+header p{margin:0;color:var(--mute);font-size:14px}
+nav{display:flex;gap:6px;overflow-x:auto;padding:12px 16px;max-width:760px;margin:0 auto;position:sticky;top:env(safe-area-inset-top,0px);background:var(--bg);z-index:5}
+nav button{flex:none;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px 14px;border-radius:20px;font:500 14px inherit;font-family:inherit;cursor:pointer}
+nav button[aria-selected="true"]{background:var(--pri);color:var(--on);border-color:var(--pri)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+main{max-width:760px;margin:0 auto;padding:4px 16px 40px}
+section{display:none}section.on{display:block}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px;margin-bottom:14px}
+.lead{color:var(--mute);font-size:14px;margin:0 0 12px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+label{display:block;font-size:13px;font-weight:600;color:var(--mute)}
+input,select{width:100%;margin-top:4px;padding:10px;font:16px inherit;font-family:inherit;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+.hid{display:none}
+.res{display:grid;grid-template-columns:1fr auto;gap:6px 12px;margin:0}
+.res dt{color:var(--mute);font-size:14px}.res dd{margin:0;text-align:right;font-weight:600;font-variant-numeric:tabular-nums}
+.big{font:700 30px/1.1 "Source Serif 4",Georgia,serif;color:var(--pri);margin:0 0 10px;font-variant-numeric:tabular-nums}
+.err{color:var(--err);font-weight:600}
+.wrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
+th,td{padding:7px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th{background:var(--soft);font-weight:600}tr:last-child td{font-weight:600}
+th:first-child,td:first-child{text-align:left}
+h2{font:700 18px "Source Serif 4",Georgia,serif;margin:0 0 4px}
+.note{font-size:13px;color:var(--mute);margin-top:10px}
+</style>
+</head>
+<body>
+<header>
+<h1>Annuités et emprunts obligataires</h1>
+<p>Calculez, comparez et suivez l’amortissement d’un emprunt. Montants en TND.</p>
+</header>
+<nav role="tablist" id="tabs"></nav>
+<main id="main"></main>
+
+<script>
+/* ===== Formules (port de finance.py) ===== */
+const F={
+acq:(a,i,n)=>i===0?a*n:a*(Math.pow(1+i,n)-1)/i,
+act:(a,i,n)=>i===0?a*n:a*(1-Math.pow(1+i,-n))/i,
+aV0:(v,i,n)=>i===0?v/n:v*i/(1-Math.pow(1+i,-n)),
+aVn:(v,i,n)=>i===0?v/n:v*i/(Math.pow(1+i,n)-1),
+nV0(v,a,i){if(i===0){if(a===0)throw Error("L’annuité doit être non nulle.");return v/a}
+ const r=1-v*i/a;if(r<=0)throw Error("Aucune solution : l’annuité est trop faible face aux intérêts.");return -Math.log(r)/Math.log(1+i)},
+nVn(v,a,i){if(i===0){if(a===0)throw Error("L’annuité doit être non nulle.");return v/a}
+ const r=1+v*i/a;if(r<=0)throw Error("Ratio invalide pour le calcul logarithmique.");return Math.log(r)/Math.log(1+i)},
+taux(v,a,n){if(n<=0||v<=0||a<=0)throw Error("V₀, a et n doivent être strictement positifs.");
+ if(Math.abs(a*n-v)<1e-9)return 0;if(a*n<v)throw Error("Aucun taux positif : a × n est inférieur à V₀.");
+ let b=0,h=10;for(let k=0;k<200;k++){const m=(b+h)/2,x=F.act(a,m,n);if(Math.abs(x-v)<1e-9||h-b<1e-12)return m;x>v?b=m:h=m}return(b+h)/2},
+coupon:(nom,t)=>nom*t,
+amortConst(N,d){const base=Math.floor(N/d),r=N%d;return Array.from({length:d},(_,k)=>base+(k<r?1:0))},
+tableauPret(C,t,d){const a=F.aV0(C,t,d);let crd=C;const L=[];
+ for(let p=1;p<=d;p++){const int=crd*t;let am,an,fin;
+  if(p===d){am=crd;an=int+am;fin=0}else{am=a-int;an=a;fin=Math.max(0,crd-am)}
+  L.push({p,debut:crd,int,am,an,fin});crd=fin}return L},
+obligations(N,nom,t,d,mode,remb){const c=F.coupon(nom,t);let viv=N,L=[],liste;
+ if(mode==="const")liste=F.amortConst(N,d);else if(mode==="fine")liste=Array(d-1).fill(0).concat([N]);
+ else{const th=F.aV0(N*remb,t,d);liste=[];let v=N;
+  for(let p=1;p<=d;p++){let k;if(p===d)k=v;else{k=Math.max(0,Math.min(v,Math.round((th-v*c)/remb)))}liste.push(k);v-=k}}
+ liste.forEach((k,j)=>{const int=viv*c,m=k*remb;L.push({p:j+1,debut:viv,int,k,am:m,an:int+m,fin:viv-k});viv-=k});return L},
+cote(nom,t,fr,tm,n,remb){const c=nom*t,cc=c*fr;let g;
+ if(n<=0)g=remb;else if(tm===0)g=c*n+remb;else g=c*(1-Math.pow(1+tm,-n))/tm+remb*Math.pow(1+tm,-n);
+ return{cc,g,pied:g-cc}},
+tra(nom,em,remb,t,d){const c=nom*t;
+ const npv=x=>(x===0?c*d+remb:c*(1-Math.pow(1+x,-d))/x+remb*Math.pow(1+x,-d))-em;
+ let b=-0.5,h=1;for(let k=0;k<200;k++){const m=(b+h)/2,v=npv(m);if(Math.abs(v)<1e-9||h-b<1e-12)return m;v>0?b=m:h=m}return(b+h)/2}
+};
+
+/* ===== Affichage ===== */
+const money=x=>x.toLocaleString("fr-FR",{minimumFractionDigits:2,maximumFractionDigits:2})+" TND";
+const pct=x=>(x*100).toLocaleString("fr-FR",{minimumFractionDigits:4,maximumFractionDigits:4})+" %";
+const num=x=>x.toLocaleString("fr-FR",{maximumFractionDigits:4});
+const $=id=>document.getElementById(id);
+const v=id=>parseFloat($(id).value.replace(",","."));
+const fld=(id,l,val,extra="")=>`<label id="w_${id}">${l}<input id="${id}" type="number" inputmode="decimal" step="any" value="${val}" ${extra}></label>`;
+const sel=(id,l,opts)=>`<label id="w_${id}">${l}<select id="${id}">${opts.map(o=>`<option value="${o[0]}">${o[1]}</option>`).join("")}</select></label>`;
+const dl=rows=>`<dl class="res">${rows.map(r=>`<dt>${r[0]}</dt><dd>${r[1]}</dd>`).join("")}</dl>`;
+const table=(heads,rows)=>`<div class="wrap"><table><thead><tr>${heads.map(h=>`<th>${h}</th>`).join("")}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+const synth=L=>({int:L.reduce((s,l)=>s+l.int,0),am:L.reduce((s,l)=>s+l.am,0),an:L.reduce((s,l)=>s+l.an,0)});
+const needInt=(n,l)=>{if(!Number.isInteger(n)||n<=0)throw Error(l+" doit être un entier strictement positif.")};
+const guard=(id,fn)=>{try{$(id).innerHTML=fn()}catch(e){$(id).innerHTML=`<p class="err">${e.message}</p>`}};
+
+/* ===== Onglets ===== */
+const CALCS={
+acq:["Valeur acquise Vₙ",["a","i","n","mode"]],
+act:["Valeur actuelle V₀",["a","i","n","mode"]],
+aV0:["Annuité à partir de V₀",["V","i","n","mode"]],
+aVn:["Annuité à partir de Vₙ",["V","i","n","mode"]],
+nV0:["Nombre de périodes (V₀)",["V","a","i"]],
+nVn:["Nombre de périodes (Vₙ)",["V","a","i"]],
+tx:["Taux périodique implicite",["V","a","n"]]};
+const TABS=[
+["ann","Annuités",`<div class="card"><p class="lead">Une annuité est un versement constant à intervalles réguliers. Choisissez la grandeur à calculer.</p>
+<div class="grid">${sel("calc","Je cherche",Object.entries(CALCS).map(([k,x])=>[k,x[0]]))}
+${fld("a","Annuité a",1000)}${fld("V","Valeur V",10000)}${fld("i","Taux par période (%)",5)}${fld("n","Nombre de périodes n",10)}
+${sel("mode","Versements",[["fin","En fin de période"],["debut","En début de période"]])}</div></div>
+<div class="card" id="o_ann"></div>`],
+["tx","Taux",`<div class="card"><p class="lead">Convertissez un taux annuel en taux périodique : équivalent (même rendement) ou proportionnel (simple division).</p>
+<div class="grid">${fld("ta","Taux annuel (%)",8)}${sel("p","Périodes par an",[[2,"Semestres (2)"],[4,"Trimestres (4)"],[12,"Mois (12)"]])}</div></div>
+<div class="card" id="o_tx"></div>`],
+["pret","Prêt",`<div class="card"><p class="lead">Échéancier d’un prêt remboursé par annuités constantes.</p>
+<div class="grid">${fld("pc","Capital emprunté",50000)}${fld("pt","Taux par période (%)",7)}${fld("pd","Durée (périodes)",5)}</div></div>
+<div class="card" id="o_pret"></div>`],
+["obl","Emprunt obligataire",`<div class="card"><p class="lead">Un emprunt obligataire est divisé en obligations identiques, remboursées selon un mode d’amortissement.</p>
+<div class="grid">${fld("oN","Nombre d’obligations",1000)}${fld("oNom","Valeur nominale",100)}${fld("oT","Taux nominal (%)",6)}${fld("oD","Durée (périodes)",5)}
+${fld("oE","Prix d’émission",98)}${fld("oR","Prix de remboursement",102)}
+${sel("oM","Amortissement",[["ann","Annuités constantes"],["const","Amortissement constant"],["fine","In fine"]])}</div></div>
+<div class="card" id="o_obl"></div>`],
+["cot","Obligation cotée",`<div class="card"><p class="lead">Valeur d’une obligation en cours de vie, actualisée au taux du marché.</p>
+<div class="grid">${fld("cNom","Valeur nominale",100)}${fld("cT","Taux nominal (%)",6)}${fld("cF","Coupon couru (% du coupon)",25)}
+${fld("cM","Taux actuariel du marché (%)",7)}${fld("cP","Périodes restantes",4)}${fld("cR","Prix de remboursement",100)}</div></div>
+<div class="card" id="o_cot"></div>`]];
+
+$("tabs").innerHTML=TABS.map((t,k)=>`<button role="tab" data-k="${t[0]}" aria-selected="${k===0}">${t[1]}</button>`).join("");
+$("main").innerHTML=TABS.map((t,k)=>`<section id="s_${t[0]}" class="${k===0?"on":""}">${t[2]}</section>`).join("");
+$("tabs").onclick=e=>{const b=e.target.closest("button");if(!b)return;
+ document.querySelectorAll("#tabs button").forEach(x=>x.setAttribute("aria-selected",x===b));
+ document.querySelectorAll("section").forEach(s=>s.classList.toggle("on",s.id==="s_"+b.dataset.k))};
+
+/* ===== Calculs ===== */
+function rAnn(){
+ const k=$("calc").value,need=CALCS[k][1];
+ ["a","V","i","n","mode"].forEach(x=>$("w_"+x).classList.toggle("hid",!need.includes(x)));
+ guard("o_ann",()=>{
+  const a=v("a"),V=v("V"),i=v("i")/100,n=v("n"),deb=$("mode").value==="debut",f=deb?1+i:1;
+  if(i<0)throw Error("Le taux ne peut pas être négatif.");
+  if(need.includes("n")&&!(n>0))throw Error("La durée n doit être strictement positive.");
+  let t,r;
+  if(k==="acq"){r=F.acq(a,i,n)*f;t="Valeur acquise Vₙ"}
+  else if(k==="act"){r=F.act(a,i,n)*f;t="Valeur actuelle V₀"}
+  else if(k==="aV0"){r=F.aV0(V,i,n)/f;t="Annuité a"}
+  else if(k==="aVn"){r=F.aVn(V,i,n)/f;t="Annuité a"}
+  else if(k==="nV0"){r=F.nV0(V,a,i);return `<h2>Nombre de périodes</h2><p class="big">${num(r)}</p><p class="note">Valeur non entière : le dernier versement sera ajusté.</p>`}
+  else if(k==="nVn"){r=F.nVn(V,a,i);return `<h2>Nombre de périodes</h2><p class="big">${num(r)}</p>`}
+  else{r=F.taux(V,a,n);return `<h2>Taux périodique implicite</h2><p class="big">${pct(r)}</p>`}
+  return `<h2>${t}</h2><p class="big">${money(r)}</p><p class="note">${need.includes("mode")?(deb?"Versements en début de période : résultat multiplié par (1 + i).":"Versements en fin de période."):""}</p>`})}
+function rTx(){guard("o_tx",()=>{const t=v("ta")/100,p=+$("p").value;
+ return dl([["Taux équivalent",pct(Math.pow(1+t,1/p)-1)],["Taux proportionnel",pct(t/p)]])+`<p class="note">Le taux proportionnel (t / p) est légèrement supérieur au taux équivalent : composé sur l’année, il donne un rendement annuel plus élevé que t.</p>`})}
+function rPret(){guard("o_pret",()=>{const C=v("pc"),t=v("pt")/100,d=v("pd");
+ if(!(C>0))throw Error("Le capital doit être strictement positif.");needInt(d,"La durée");
+ const L=F.tableauPret(C,t,d),s=synth(L);
+ return `<h2>Annuité : ${money(F.aV0(C,t,d))}</h2>`+dl([["Total des intérêts",money(s.int)],["Total remboursé",money(s.an)]])+
+ table(["Période","Capital début","Intérêts","Amort.","Annuité","Capital fin"],L.map(l=>[l.p,money(l.debut),money(l.int),money(l.am),money(l.an),money(l.fin)]))})}
+function rObl(){guard("o_obl",()=>{const N=v("oN"),nom=v("oNom"),t=v("oT")/100,d=v("oD"),em=v("oE"),rb=v("oR"),m=$("oM").value;
+ needInt(N,"Le nombre d’obligations");needInt(d,"La durée");if(!(nom>0&&em>0&&rb>0))throw Error("Les prix doivent être strictement positifs.");
+ const L=F.obligations(N,nom,t,d,m,rb),s=synth(L),c=nom*t;
+ return `<h2>Caractéristiques</h2>`+dl([["Montant nominal",money(N*nom)],["Montant encaissé",money(N*em)],["Prime d’émission (totale)",money(N*(nom-em))],["Prime de remboursement (totale)",money(N*(rb-nom))],["Coupon unitaire",money(c)],["Intérêts de la première période",money(N*c)],["Taux actuariel (TRA)",pct(F.tra(nom,em,rb,t,d))]])+
+ `<h2 style="margin-top:18px">Tableau d’amortissement</h2>`+
+ table(["Période","Oblig. début","Intérêts","Amorties","Montant amorti","Annuité","Oblig. fin"],L.map(l=>[l.p,num(l.debut),money(l.int),num(l.k),money(l.am),money(l.an),num(l.fin)]))+
+ `<p class="note">Total des intérêts : ${money(s.int)} · Total des annuités : ${money(s.an)}.${m==="ann"?" Le nombre d’obligations amorties est arrondi à l’entier, donc les annuités sont presque constantes.":""}</p>`})}
+function rCot(){guard("o_cot",()=>{const x=F.cote(v("cNom"),v("cT")/100,v("cF")/100,v("cM")/100,v("cP"),v("cR"));
+ return `<h2>Valeur au pied du coupon</h2><p class="big">${money(x.pied)}</p>`+dl([["Valeur globale (coupon inclus)",money(x.g)],["Coupon couru",money(x.cc)]])})}
+
+[["s_ann",rAnn],["s_tx",rTx],["s_pret",rPret],["s_obl",rObl],["s_cot",rCot]].forEach(([id,fn])=>{
+ const s=$(id);s.addEventListener("input",fn);s.addEventListener("change",fn);fn()});
+</script>
+</body>
+</html>
